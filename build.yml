@@ -1,0 +1,26 @@
+name: Compilar VST3 Windows
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LaPautaQ1-VST3
+          path: build/LaPautaQ1_artefacts/Release/VST3/
+          if-no-files-found: error
+      - name: Crear instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc installer\LaPautaQ1.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LaPautaQ1-Instalador
+          path: installer/salida/LaPautaQ1-Instalador.exe
+          if-no-files-found: error
