@@ -12,6 +12,16 @@ struct Spectrum
     void update (ScopeFifo&, juce::dsp::FFT&, juce::dsp::WindowingFunction<float>&);
 };
 
+// Estilo propio de los controles.
+struct PautaLook : juce::LookAndFeel_V4
+{
+    PautaLook();
+    void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool, bool) override;
+    void drawComboBox (juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
+    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
+};
+
 class EqEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -38,7 +48,7 @@ private:
     void setupKnob (int, const juce::String&, double lo, double hi, double mid, const juce::String&);
 
     EqProcessor& proc;
-    juce::LookAndFeel_V4 look;
+    PautaLook look;
     BandPtr selected;
     bool dragging = false;
 
