@@ -15,6 +15,8 @@ jobs:
       - name: Crear instalador
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force installer | Out-Null
+          if (Test-Path LaPautaQ1.iss) { Copy-Item LaPautaQ1.iss installer\ -Force }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc installer\LaPautaQ1.iss
