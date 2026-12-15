@@ -59,6 +59,8 @@ public:
     std::atomic<bool> bypass { false }, linear { false };
     void setLinear (bool);
     std::atomic<double> rate { 48000.0 };
+    // Preferencias de la interfaz (se guardan con el proyecto).
+    std::atomic<int> uiWidth { 1100 }, analyzerMode { 0 }, dbRange { 18 };
     ScopeFifo preScope, postScope, scScope;
 
 private:

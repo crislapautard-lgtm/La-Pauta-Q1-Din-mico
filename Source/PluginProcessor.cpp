@@ -81,7 +81,11 @@ void EqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                 for (int c = 0; c < channels; ++c) main.applyGain (c, pos, n, g);
             }
         }
-        else if (! bypass.load())
+        else if (bypass.load())
+        {
+            for (auto& b : *list) b->clearMeters();
+        }
+        else
         {
             for (auto& b : *list)
             {
@@ -124,6 +128,12 @@ BandPtr EqProcessor::addBand (float freq, float gain, int type)
     b->freq = freq; b->gain = gain; b->type = type;
     if (type == eq::LowCut || type == eq::HighCut) b->q = 0.7071f;
     auto next = std::make_shared<BandList> (*getBands());
+    // Primer color libre, para que cada banda conserve el suyo.
+    int colour = 0;
+    while (colour < 8 && std::any_of (next->begin(), next->end(),
+                                      [colour] (const BandPtr& o) { return o->colour.load() % 8 == colour; }))
+        ++colour;
+    b->colour = colour < 8 ? colour : (int) next->size();
     next->push_back (b);
     publish (next);
     changed();
@@ -145,6 +155,9 @@ void EqProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml.setAttribute ("output", outputGain.load());
     xml.setAttribute ("bypass", bypass.load());
     xml.setAttribute ("linear", linear.load());
+    xml.setAttribute ("uiWidth", uiWidth.load());
+    xml.setAttribute ("analyzer", analyzerMode.load());
+    xml.setAttribute ("dbRange", dbRange.load());
     for (auto& b : *getBands())
     {
         auto* e = xml.createNewChildElement ("BAND");
@@ -154,6 +167,7 @@ void EqProcessor::getStateInformation (juce::MemoryBlock& dest)
         e->setAttribute ("enabled", b->enabled.load()); e->setAttribute ("dynamic", b->dynamic.load());
         e->setAttribute ("sidechain", b->sidechain.load());
         e->setAttribute ("threshold", b->threshold.load()); e->setAttribute ("range", b->range.load());
+        e->setAttribute ("colour", b->colour.load());
         e->setAttribute ("attack", b->attack.load());   e->setAttribute ("release", b->release.load());
     }
     copyXmlToBinary (xml, dest);
@@ -167,6 +181,9 @@ void EqProcessor::setStateInformation (const void* data, int size)
     outputGain = (float) xml->getDoubleAttribute ("output");
     bypass = xml->getBoolAttribute ("bypass");
     linear = xml->getBoolAttribute ("linear");
+    uiWidth = xml->getIntAttribute ("uiWidth", 1100);
+    analyzerMode = xml->getIntAttribute ("analyzer", 0);
+    dbRange = xml->getIntAttribute ("dbRange", 18);
     setLatencySamples (linear.load() ? eq::LinearPhase::latency : 0);
     auto next = std::make_shared<BandList>();
     for (auto* e : xml->getChildWithTagNameIterator ("BAND"))
@@ -181,6 +198,7 @@ void EqProcessor::setStateInformation (const void* data, int size)
         b->sidechain = e->getBoolAttribute ("sidechain");
         b->threshold = num ("threshold", -30); b->range = num ("range", -6);
         b->attack = num ("attack", 10); b->release = num ("release", 120);
+        b->colour = e->getIntAttribute ("colour", (int) next->size());
         next->push_back (b);
     }
     publish (next);

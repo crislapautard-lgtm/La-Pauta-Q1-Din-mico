@@ -133,7 +133,9 @@ private:
                     b->detect (fifoIn[first][(size_t) i], fifoIn[first + 1][(size_t) i], ch, dc, aA, aR);
                 offset = std::round (b->dynamicOffset() * 20.0) / 20.0; // pasos de 0.05 dB
             }
-            b->liveGain = (float) offset;
+            b->liveGain = bypass ? 0.0f : (float) offset;
+            b->level = (on && b->dynamic.load() && b->type.load() <= HighShelf)
+                           ? (float) (20.0 * std::log10 (b->env + 1.0e-5)) : -100.0f;
             mix (on); mix (b->type.load()); mix (b->channel.load()); mix (b->slope.load());
             mix (b->freq.load()); mix (b->gain.load() + offset); mix (b->q.load());
         }
@@ -178,7 +180,15 @@ private:
                 const double hl = mag[0][k], hr = mag[1][k];
                 mag[0][k] = sum * hl; mag[1][k] = diff * hr; mag[2][k] = diff * hl; mag[3][k] = sum * hr;
             }
-            for (int p = 0; p < 4; ++p) design (mag[(size_t) p], filter[(size_t) p]);
+            // Sin bandas L/R/M/S los filtros cruzados son cero y los directos iguales:
+            // se evita disenar tres de los cuatro.
+            auto isZero = [] (const std::vector<double>& v) { for (double x : v) if (x != 0.0) return false; return true; };
+            design (mag[0], filter[0]);
+            for (size_t p = 1; p < 3; ++p)
+                if (isZero (mag[p])) std::fill (filter[p].begin(), filter[p].end(), C());
+                else design (mag[p], filter[p]);
+            if (mag[3] == mag[0]) std::copy (filter[0].begin(), filter[0].end(), filter[3].begin());
+            else design (mag[3], filter[3]);
             signature = sig;
         }
 

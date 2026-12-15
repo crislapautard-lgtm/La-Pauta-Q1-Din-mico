@@ -35,6 +35,29 @@ inline Coeffs makeCoeffs (int type, double sr, double f, double q, double dB)
     return c;
 }
 
+// Respuesta en frecuencia de una banda, precalculada para dibujar la curva sin
+// repetir tan/pow en cada pixel. w = tan(pi * hz / sr).
+struct Response
+{
+    struct Stage { double g, k, m0, m1, m2; };
+    Stage s[4] {};
+    int stages = 0;
+
+    double db (double w) const
+    {
+        double total = 0;
+        for (int i = 0; i < stages; ++i)
+        {
+            const auto& c = s[i];
+            const double x = w / c.g;
+            const double dr = 1.0 - x * x, di = c.k * x;
+            const double nr = c.m0 * dr + c.m2, ni = c.m0 * di + c.m1 * x;
+            total += 10.0 * std::log10 ((nr * nr + ni * ni) / (dr * dr + di * di) + 1.0e-12);
+        }
+        return total;
+    }
+};
+
 struct Svf
 {
     double s1 = 0, s2 = 0;
@@ -68,12 +91,15 @@ struct Band
     std::atomic<bool> enabled { true }, dynamic { false }, sidechain { false };
     std::atomic<float> threshold { -30.0f }, range { -6.0f }, attack { 10.0f }, release { 120.0f };
     std::atomic<float> liveGain { 0.0f };
+    std::atomic<float> level { -100.0f };   // nivel del detector en dB (solo para medidores)
+    std::atomic<int> colour { 0 };          // color en la interfaz
 
     // Estado interno del hilo de audio
     Svf filt[2][4], det[2];
     Coeffs coeffs[4];
     double env = 0;
     int lastType = -1, lastChannel = -1, lastSlope = -1;
+    double cachedKey[5] { -1, -1, -1, -1, -1 };
 
     void reset()
     {
@@ -117,17 +143,17 @@ struct Band
     // l/r: audio a procesar (r puede ser nullptr). kl/kr: senal que dispara la dinamica.
     void process (float* l, float* r, const float* kl, const float* kr, int n, double sr)
     {
-        if (! enabled.load()) { liveGain = 0.0f; return; }
+        if (! enabled.load()) { clearMeters(); return; }
         const int t = type.load(), sl = slope.load();
         const int ch = r != nullptr ? channel.load() : (int) Stereo;
         if (t != lastType || ch != lastChannel || sl != lastSlope) { reset(); lastType = t; lastChannel = ch; lastSlope = sl; }
 
         const double f = freq.load(), Q = q.load(), g = gain.load();
         const bool dyn = dynamic.load() && t <= HighShelf;
-        const double aA = attackCoef (sr), aR = releaseCoef (sr);
+        const double aA = dyn ? attackCoef (sr) : 0.0, aR = dyn ? releaseCoef (sr) : 0.0;
         const int stages = numStages (t, sl);
 
-        const Coeffs dc = detectorCoeffs (sr);
+        const Coeffs dc = dyn ? detectorCoeffs (sr) : Coeffs();
 
         double dB = g;
         for (int start = 0; start < n; start += 16)
@@ -135,8 +161,7 @@ struct Band
             const int end = std::min (n, start + 16);
             if (dyn) // la dinamica llega al rango completo 12 dB por encima del umbral
                 dB = g + dynamicOffset();
-            for (int s = 0; s < stages; ++s)
-                coeffs[s] = makeCoeffs (t, sr, f, stageQ (t, stages, s, Q), dB);
+            updateCoeffs (t, stages, sr, f, Q, dB);
 
             for (int i = start; i < end; ++i)
             {
@@ -158,24 +183,39 @@ struct Band
             }
         }
         liveGain = (float) (dB - g);
+        level = dyn ? (float) (20.0 * std::log10 (env + 1.0e-5)) : -100.0f;
+    }
+
+    void clearMeters() { liveGain = 0.0f; level = -100.0f; }
+
+    // Solo recalcula (tan/pow) cuando algo cambia: ahorra CPU con bandas quietas.
+    void updateCoeffs (int t, int stages, double sr, double f, double Q, double dB)
+    {
+        const double key[5] = { t + 8.0 * stages, sr, f, Q, dB };
+        if (std::equal (key, key + 5, cachedKey)) return;
+        std::copy (key, key + 5, cachedKey);
+        for (int s = 0; s < stages; ++s)
+            coeffs[s] = makeCoeffs (t, sr, f, stageQ (t, stages, s, Q), dB);
     }
 
     // Respuesta en dB para dibujar la curva.
+    Response response (double sr, double extra) const
+    {
+        const int t = type.load();
+        Response r;
+        r.stages = numStages (t, slope.load());
+        for (int i = 0; i < r.stages; ++i)
+        {
+            const auto c = makeCoeffs (t, sr, freq.load(), stageQ (t, r.stages, i, q.load()), gain.load() + extra);
+            const double g = c.a2 / c.a1;
+            r.s[i] = { g, (1.0 / c.a1 - 1.0) / g - g, c.m0, c.m1, c.m2 };
+        }
+        return r;
+    }
+
     double responseDb (double hz, double sr, double extra) const
     {
-        const int t = type.load(), stages = numStages (t, slope.load());
-        const double w = std::tan (kPi * std::min (hz, sr * 0.499) / sr);
-        double total = 0;
-        for (int s = 0; s < stages; ++s)
-        {
-            const auto c = makeCoeffs (t, sr, freq.load(), stageQ (t, stages, s, q.load()), gain.load() + extra);
-            const double g = c.a2 / c.a1, k = (1.0 / c.a1 - 1.0) / g - g;
-            const double x = w / g;
-            const double dr = 1.0 - x * x, di = k * x;
-            const double nr = c.m0 * dr + c.m2, ni = c.m0 * di + c.m1 * x;
-            total += 10.0 * std::log10 ((nr * nr + ni * ni) / (dr * dr + di * di) + 1.0e-12);
-        }
-        return total;
+        return response (sr, extra).db (std::tan (kPi * std::min (hz, sr * 0.499) / sr));
     }
 };
 }

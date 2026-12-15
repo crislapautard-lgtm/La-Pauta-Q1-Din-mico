@@ -4,7 +4,7 @@
 [Setup]
 AppId={{7C3F1A92-5B4E-4D8A-9E61-2A7D0C5B8F14}
 AppName={#Nombre}
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=La Pauta
 DefaultDirName={autopf}\La Pauta\Q1 Dinamico
 DisableDirPage=yes
