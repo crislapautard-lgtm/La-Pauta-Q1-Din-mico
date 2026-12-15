@@ -2,10 +2,10 @@
 
 namespace
 {
-const juce::Colour bg (0xff0f1218), card (0xff191e28), line (0xff2c3444), textDim (0xff8b95a9),
-                   textMain (0xffe8ecf4), accent (0xffffd166), teal (0xff4fd1c5);
+const juce::Colour bg (0xff0b0f14), card (0xff141a22), line (0xff293541), textDim (0xff8493a3),
+                   textMain (0xffe8edf2), accent (0xffffc45c), teal (0xff54d6c3);
 constexpr double minHz = 20.0, maxHz = 20000.0, maxDb = 30.0;
-constexpr int headerH = 56, panelH = 196;
+constexpr int headerH = 68, panelH = 206;
 
 juce::Colour channelColour (int c)
 {
@@ -105,6 +105,12 @@ void PautaLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const 
 
 void Spectrum::update (ScopeFifo& f, juce::dsp::FFT& fft, juce::dsp::WindowingFunction<float>& w)
 {
+    if (f.fifo.getNumReady() == 0)
+    {
+        for (auto& v : db) v = juce::jmax (-100.0f, v - 2.0f);
+        return;
+    }
+
     f.pull ([this] (float s) { ring[(size_t) pos] = s; pos = (pos + 1) % size; });
     work.fill (0.0f);
     for (int i = 0; i < size; ++i) work[(size_t) i] = ring[(size_t) ((pos + i) % size)];
@@ -159,7 +165,7 @@ EqEditor::EqEditor (EqProcessor& p) : AudioProcessorEditor (p), proc (p)
     setSize (1040, 640);
     sendLookAndFeelChange(); // aplica el estilo tambien a las cajas de texto
     select (nullptr);
-    startTimerHz (30);
+    startTimerHz (24);
 }
 
 EqEditor::~EqEditor() { stopTimer(); setLookAndFeel (nullptr); }
@@ -284,82 +290,144 @@ void EqEditor::paint (juce::Graphics& g)
 {
     g.fillAll (bg);
 
-    // Cabecera
-    g.setColour (accent);
-    g.fillRoundedRectangle (16.0f, 18.0f, 5.0f, 22.0f, 2.5f);
-    g.setFont (font (20.0f, true));
+    // Identidad de marca y controles globales.
+    g.setColour (juce::Colour (0xff111720));
+    g.fillRect (0, 0, getWidth(), headerH);
+    g.setColour (accent.withAlpha (0.9f));
+    g.fillRoundedRectangle (16.0f, 16.0f, 4.0f, 30.0f, 2.0f);
     g.setColour (textMain);
-    g.drawText ("LA PAUTA", 30, 0, 110, headerH, juce::Justification::centredLeft);
+    g.setFont (font (21.0f, true));
+    g.drawText ("LA PAUTA", 29, 6, 148, 29, juce::Justification::centredLeft);
     g.setColour (accent);
-    g.drawText (juce::String (juce::CharPointer_UTF8 ("Q1 DIN\xc3\x81MICO")), 140, 0, 200, headerH, juce::Justification::centredLeft);
-
-    // Tarjeta inferior de controles
-    auto panel = getLocalBounds().toFloat().removeFromBottom ((float) panelH).reduced (12.0f, 10.0f);
-    g.setColour (card);
-    g.fillRoundedRectangle (panel, 12.0f);
-    const float cell = (panel.getWidth() - 16.0f) / 7.0f;
+    g.setFont (font (11.0f, true));
+    g.drawText (juce::String (juce::CharPointer_UTF8 ("Q1  DIN\xc3\x81MICO")), 30, 36, 150, 17,
+                juce::Justification::centredLeft);
     g.setColour (line);
-    g.drawVerticalLine ((int) (panel.getX() + 8.0f + cell * 3.0f), panel.getY() + 56.0f, panel.getBottom() - 12.0f);
+    g.drawVerticalLine (194, 15.0f, 53.0f);
+    g.setColour (textDim);
+    g.setFont (font (10.0f, true));
+    g.drawText ("EQ DINAMICO", 207, 10, 140, 17, juce::Justification::centredLeft);
+    g.setFont (font (11.0f));
+    const auto bandList = proc.getBands();
+    g.drawText (juce::String ((int) bandList->size()) + " bandas  |  " +
+                    juce::String (proc.rate.load() / 1000.0, 1) + " kHz",
+                207, 30, 150, 18, juce::Justification::centredLeft);
+
+    g.setColour (line.withAlpha (0.9f));
+    g.drawHorizontalLine (headerH - 1, 0.0f, (float) getWidth());
+
+    // Panel de controles de banda.
+    auto panel = getLocalBounds().toFloat().removeFromBottom ((float) panelH).reduced (12.0f, 10.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff18212b), panel.getX(), panel.getY(),
+                                             card, panel.getX(), panel.getBottom(), false));
+    g.fillRoundedRectangle (panel, 13.0f);
+    g.setColour (line.withAlpha (0.8f));
+    g.drawRoundedRectangle (panel, 13.0f, 1.0f);
+    const float cell = (panel.getWidth() - 40.0f) / 7.0f;
+    for (int i : { 3, 5 })
+        g.drawVerticalLine ((int) (panel.getX() + 20.0f + cell * i), panel.getY() + 40.0f, panel.getBottom() - 12.0f);
+    g.setColour (accent.withAlpha (0.7f));
+    g.fillRoundedRectangle (panel.getX() + 15.0f, panel.getY() + 13.0f, 3.0f, 14.0f, 1.5f);
+    g.setColour (textDim);
+    g.setFont (font (10.0f, true));
+    g.drawText ("AJUSTE DE BANDA", (int) panel.getX() + 25, (int) panel.getY() + 10, 150, 20,
+                juce::Justification::centredLeft);
 
     const auto area = graph();
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1b2130), 0, area.getY(), juce::Colour (0xff12161f), 0, area.getBottom(), false));
-    g.fillRoundedRectangle (area, 12.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff151e28), area.getX(), area.getY(),
+                                             juce::Colour (0xff0d1219), area.getX(), area.getBottom(), false));
+    g.fillRoundedRectangle (area, 13.0f);
 
     g.saveState();
     juce::Path clip;
-    clip.addRoundedRectangle (area, 12.0f);
+    clip.addRoundedRectangle (area, 13.0f);
     g.reduceClipRegion (clip);
 
-    g.setFont (font (11.0f));
-    for (double hz : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+    // Reticula logaritmica y escala de ganancia.
+    g.setFont (font (10.0f));
+    const double frequencies[] = { 20.0, 30.0, 50.0, 100.0, 200.0, 500.0, 1000.0,
+                                   2000.0, 5000.0, 10000.0, 20000.0 };
+    for (const double hz : frequencies)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.drawVerticalLine ((int) xFor (hz), area.getY(), area.getBottom());
-        g.setColour (textDim);
-        g.drawText (hz >= 1000 ? juce::String ((int) (hz / 1000)) + "k" : juce::String ((int) hz),
-                    (int) xFor (hz) + 5, (int) area.getBottom() - 18, 40, 14, juce::Justification::left);
+        const float x = xFor (hz);
+        const bool major = hz == 100.0 || hz == 1000.0 || hz == 10000.0;
+        g.setColour (juce::Colour (major ? 0xff8292a3 : 0xff718092).withAlpha (major ? 0.18f : 0.085f));
+        g.drawVerticalLine (juce::roundToInt (x), area.getY(), area.getBottom());
+        g.setColour (textDim.withAlpha (0.9f));
+        const juce::String label = hz >= 1000.0 ? juce::String (juce::roundToInt (hz / 1000.0)) + "k"
+                                                  : juce::String ((int) hz);
+        const float labelX = juce::jlimit (area.getX() + 20.0f, area.getRight() - 20.0f, x);
+        g.drawText (label, juce::roundToInt (labelX - 19.0f), juce::roundToInt (area.getBottom() - 20.0f),
+                    38, 14, juce::Justification::centred);
     }
     for (int db = -24; db <= 24; db += 6)
     {
-        g.setColour (juce::Colours::white.withAlpha (db == 0 ? 0.16f : 0.04f));
-        g.drawHorizontalLine ((int) yFor (db), area.getX(), area.getRight());
-        g.setColour (textDim);
-        g.drawText ((db > 0 ? "+" : "") + juce::String (db), (int) area.getRight() - 36, (int) yFor (db) - 7, 28, 14, juce::Justification::right);
+        g.setColour (juce::Colour (0xff8190a0).withAlpha (db == 0 ? 0.24f : 0.075f));
+        g.drawHorizontalLine (juce::roundToInt (yFor (db)), area.getX(), area.getRight());
+        if (db != 0)
+        {
+            g.setColour (textDim.withAlpha (0.8f));
+            const auto label = (db > 0 ? "+" : "") + juce::String (db);
+            g.drawText (label, juce::roundToInt (area.getX() + 9.0f), juce::roundToInt (yFor (db) - 7.0f),
+                        32, 14, juce::Justification::left);
+        }
     }
 
     const double sr = proc.rate.load();
     auto drawSpectrum = [&] (const Spectrum& s, juce::Colour c, bool fill)
     {
-        juce::Path path;
+        juce::Path path, edge;
         path.startNewSubPath (area.getX(), area.getBottom());
+        bool firstEdgePoint = true;
         for (float x = area.getX(); x <= area.getRight(); x += 2.0f)
         {
             const double bin = juce::jlimit (0.0, Spectrum::size / 2 - 2.0, hzFor (x) * Spectrum::size / sr);
             const int i = (int) bin;
             const float v = s.db[(size_t) i] + (float) (bin - i) * (s.db[(size_t) i + 1] - s.db[(size_t) i]);
-            path.lineTo (x, juce::jmap (v, -100.0f, 0.0f, area.getBottom(), area.getY()));
+            const float y = juce::jmap (v, -100.0f, 0.0f, area.getBottom(), area.getY());
+            path.lineTo (x, y);
+            if (firstEdgePoint) edge.startNewSubPath (x, y); else edge.lineTo (x, y);
+            firstEdgePoint = false;
         }
         path.lineTo (area.getRight(), area.getBottom());
         if (fill)
         {
-            g.setGradientFill (juce::ColourGradient (c, 0, area.getY(), c.withMultipliedAlpha (0.15f), 0, area.getBottom(), false));
+            path.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.34f), 0, area.getY(),
+                                                     c.withAlpha (0.015f), 0, area.getBottom(), false));
             g.fillPath (path);
+            g.setColour (c.withAlpha (0.62f));
+            g.strokePath (edge, juce::PathStrokeType (1.0f));
         }
         else
         {
-            g.setColour (c);
-            g.strokePath (path, juce::PathStrokeType (1.0f));
+            g.setColour (c.withAlpha (0.75f));
+            g.strokePath (edge, juce::PathStrokeType (1.2f));
         }
     };
-    drawSpectrum (pre, juce::Colour (0x30aab6cf), true);
-    drawSpectrum (post, teal.withAlpha (0.42f), true);
-    drawSpectrum (side, juce::Colour (0x99c99bff), false);
+    drawSpectrum (pre, juce::Colour (0xff70869a), true);
+    drawSpectrum (post, teal, true);
+    drawSpectrum (side, juce::Colour (0xffc99bff), false);
 
-    const auto list = proc.getBands();
+    // Leyenda del analizador.
+    auto legend = [&] (float x, const juce::String& name, juce::Colour colour, bool filled)
+    {
+        g.setColour (colour.withAlpha (filled ? 0.8f : 0.95f));
+        if (filled) g.fillRoundedRectangle (x, area.getY() + 13.0f, 12.0f, 8.0f, 2.0f);
+        else g.drawLine (x, area.getY() + 17.0f, x + 12.0f, area.getY() + 17.0f, 2.0f);
+        g.setColour (textDim);
+        g.setFont (font (10.0f, true));
+        g.drawText (name, x + 17.0f, area.getY() + 9.0f, 58, 16, juce::Justification::left);
+    };
+    legend (area.getX() + 14.0f, "ENTRADA", juce::Colour (0xff70869a), true);
+    legend (area.getX() + 94.0f, "SALIDA", teal, true);
+    legend (area.getX() + 165.0f, "SIDECHAIN", juce::Colour (0xffc99bff), false);
+
+    const auto list = bandList;
     auto curve = [&] (auto&& fn)
     {
         juce::Path path;
-        bool first = true; // Path::isEmpty() no sirve aqui: ignora los puntos de inicio
+        bool first = true;
         for (float x = area.getX(); x <= area.getRight() + 1.0f; x += 2.0f)
         {
             const float y = yFor (juce::jlimit (-60.0, 60.0, (double) fn (hzFor (x))));
@@ -369,23 +437,23 @@ void EqEditor::paint (juce::Graphics& g)
         return path;
     };
 
-    // Area de color de cada banda
+    // Respuesta individual de cada banda.
     int index = 0;
     for (auto& b : *list)
     {
         const auto c = bandColour (index++);
         if (! b->enabled) continue;
         auto shape = curve ([&] (double hz) { return b->responseDb (hz, sr, b->liveGain); });
-        g.setColour (c.withAlpha (b == selected ? 0.85f : 0.35f));
-        g.strokePath (shape, juce::PathStrokeType (1.2f));
+        g.setColour (c.withAlpha (b == selected ? 0.9f : 0.44f));
+        g.strokePath (shape, juce::PathStrokeType (b == selected ? 1.5f : 1.0f));
         shape.lineTo (area.getRight() + 2.0f, yFor (0));
         shape.lineTo (area.getX(), yFor (0));
         shape.closeSubPath();
-        g.setColour (c.withAlpha (b == selected ? 0.22f : 0.09f));
+        g.setColour (c.withAlpha (b == selected ? 0.16f : 0.055f));
         g.fillPath (shape);
     }
 
-    // Curva guia amarilla (suma de las bandas) y curvas L/R si hay bandas separadas
+    // Respuesta total con brillo sutil.
     auto total = [&] (double hz, int only)
     {
         double sum = 0;
@@ -405,67 +473,80 @@ void EqEditor::paint (juce::Graphics& g)
         for (int only : { (int) eq::Left, (int) eq::Right })
         {
             g.setColour (channelColour (only).withAlpha (0.85f));
-            g.strokePath (curve ([&] (double hz) { return total (hz, only); }), juce::PathStrokeType (1.4f));
+            g.strokePath (curve ([&] (double hz) { return total (hz, only); }), juce::PathStrokeType (1.5f));
         }
     const auto guide = curve ([&] (double hz) { return total (hz, -1); });
-    g.setColour (accent.withAlpha (0.18f));
-    g.strokePath (guide, juce::PathStrokeType (8.0f));
-    g.setColour (accent);
-    g.strokePath (guide, juce::PathStrokeType (2.4f));
+    g.setColour (accent.withAlpha (0.12f));
+    g.strokePath (guide, juce::PathStrokeType (9.0f));
+    g.setColour (accent.withAlpha (0.42f));
+    g.strokePath (guide, juce::PathStrokeType (4.0f));
+    g.setColour (juce::Colour (0xffffe2a2));
+    g.strokePath (guide, juce::PathStrokeType (2.0f));
 
-    // Puntos
+    // Puntos de control: halo, aro y centro numerado.
     index = 0;
     for (auto& b : *list)
     {
         const juce::Point<float> p (xFor (b->freq), yFor (b->gain));
-        const auto c = bandColour (index).withAlpha (b->enabled ? 1.0f : 0.35f);
+        const auto c = bandColour (index).withAlpha (b->enabled ? 1.0f : 0.38f);
         if (b->dynamic && b->type <= eq::HighShelf)
         {
-            g.setColour (c.withAlpha (0.8f));
+            g.setColour (c.withAlpha (0.78f));
             g.drawLine (p.x, p.y, p.x, yFor (b->gain + b->range), 2.0f);
+            g.setColour (c.withAlpha (0.2f));
+            g.fillEllipse (juce::Rectangle<float> (12, 12).withCentre ({ p.x, yFor (b->gain + b->range) }));
         }
         if (b == selected)
         {
-            g.setColour (c.withAlpha (0.28f));
-            g.fillEllipse (juce::Rectangle<float> (34, 34).withCentre (p));
+            g.setColour (c.withAlpha (0.13f));
+            g.fillEllipse (juce::Rectangle<float> (38, 38).withCentre (p));
+            g.setColour (c.withAlpha (0.55f));
+            g.drawEllipse (juce::Rectangle<float> (27, 27).withCentre (p), 1.0f);
         }
-        g.setColour (c);
+        g.setColour (bg.withAlpha (0.96f));
         g.fillEllipse (juce::Rectangle<float> (20, 20).withCentre (p));
-        g.setColour (b == selected ? juce::Colours::white : bg);
+        g.setColour (c);
         g.drawEllipse (juce::Rectangle<float> (20, 20).withCentre (p), 2.0f);
-        g.setColour (bg);
-        g.setFont (font (11.0f, true));
-        g.drawText (juce::String (++index), juce::Rectangle<float> (24, 20).withCentre (p), juce::Justification::centred);
+        g.setColour (b == selected ? textMain : c);
+        g.setFont (font (10.0f, true));
+        g.drawText (juce::String (index + 1), juce::Rectangle<float> (18, 18).withCentre (p),
+                    juce::Justification::centred);
+        ++index;
     }
 
     if (selected)
     {
         const float hz = selected->freq;
-        juce::String info = hz >= 1000 ? juce::String (hz / 1000, 2) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
+        juce::String info = hz >= 1000 ? juce::String (hz / 1000, 2) + " kHz"
+                                       : juce::String (juce::roundToInt (hz)) + " Hz";
         if (selected->type <= eq::HighShelf) info << "   " << juce::String (selected->gain.load(), 1) << " dB";
         const float x = juce::jlimit (area.getX() + 70, area.getRight() - 70, xFor (hz));
         float y = yFor (selected->gain) - 32;
-        if (y < area.getY() + 14) y += 64;
-        const auto tag = juce::Rectangle<float> (130, 22).withCentre ({ x, y });
-        g.setColour (juce::Colour (0xee0f1218));
-        g.fillRoundedRectangle (tag, 11);
-        g.setColour (accent);
-        g.drawRoundedRectangle (tag, 11, 1.0f);
+        if (y < area.getY() + 28) y += 64;
+        const auto tag = juce::Rectangle<float> (138, 24).withCentre ({ x, y });
+        g.setColour (juce::Colour (0xee10161d));
+        g.fillRoundedRectangle (tag, 12);
+        g.setColour (accent.withAlpha (0.9f));
+        g.drawRoundedRectangle (tag, 12, 1.0f);
         g.setColour (textMain);
-        g.setFont (font (12.0f));
+        g.setFont (font (11.0f, true));
         g.drawText (info, tag, juce::Justification::centred);
     }
 
     if (list->empty())
     {
+        g.setColour (textMain.withAlpha (0.8f));
+        g.setFont (font (15.0f, true));
+        g.drawText ("Doble clic para crear una banda", area.withTrimmedTop (34).withHeight (24),
+                    juce::Justification::centred);
         g.setColour (textDim);
-        g.setFont (font (14.0f));
-        g.drawText ("Doble clic para crear una banda   |   Rueda = Q   |   Clic derecho = borrar",
-                    area.withTrimmedTop (30).withHeight (24), juce::Justification::centred);
+        g.setFont (font (11.0f));
+        g.drawText ("Arrastra: frecuencia y ganancia  |  Rueda: Q  |  Clic derecho: borrar",
+                    area.withTrimmedTop (58).withHeight (20), juce::Justification::centred);
     }
     g.restoreState();
-    g.setColour (line);
-    g.drawRoundedRectangle (area, 12.0f, 1.0f);
+    g.setColour (line.withAlpha (0.9f));
+    g.drawRoundedRectangle (area, 13.0f, 1.0f);
 }
 
 void EqEditor::resized()
@@ -478,12 +559,13 @@ void EqEditor::resized()
     top.removeFromRight (10);
     linearPhase.setBounds (top.removeFromRight (110));
 
-    auto panel = getLocalBounds().removeFromBottom (panelH).reduced (20, 18);
+    auto panel = getLocalBounds().removeFromBottom (panelH).reduced (20, 14);
+    panel.removeFromTop (18);
     auto row = panel.removeFromTop (30);
     const int w = row.getWidth() / 7;
     for (auto* c : std::initializer_list<juce::Component*> { &type, &channel, &slope, &enabled, &dynamic, &sidechain, &remove })
         c->setBounds (row.removeFromLeft (w).reduced (6, 1));
-    panel.removeFromTop (10);
+    panel.removeFromTop (6);
     const int kw = panel.getWidth() / 7;
     for (int i = 0; i < 7; ++i)
     {
